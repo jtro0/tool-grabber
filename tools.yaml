@@ -1,0 +1,73 @@
+tools:
+  on_device:
+    - name: "frida"
+      feed_url: "https://api.github.com/repos/frida/frida/releases" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      # Optional: A global versions_to_keep for all downloads under this tool if not specified per download
+      # versions_to_keep: 3 
+      downloads:
+        - name: "frida-server-*-android-arm64.xz" # Common naming, adjust if frida uses .zip or other patterns
+          # path_segment: "server_arm64" # Optional: for a cleaner folder name than the pattern
+          versions_to_keep: -1
+        - name: "frida-gadget-*-android-arm64.so.xz" # Common naming, adjust as needed
+          # path_segment: "gadget_arm64"
+          versions_to_keep: -1
+    - name: "florida" # frida with patches
+      feed_url: "https://api.github.com/repos/Ylarod/Florida/releases"
+      feed_type: "github_releases"
+      downloads:
+        - name: "florida-server-*-android-arm64.gz"
+          versions_to_keep: -1
+        - name: "florida-gadget-*-android-arm64.so.gz"
+          versions_to_keep: -1
+
+  programs:
+    - name: "ghidra"
+      feed_url: "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      downloads:
+        - name: "ghidra_*_PUBLIC_*.zip" # Matches main Ghidra release zip
+          versions_to_keep: 2
+        # Example: If Ghidra had separate, consistently named plugin files in the same release:
+        # - name: "ghidra_*_SOME_PLUGIN_*.zip"
+        #   path_segment: "some_plugin"
+        #   versions_to_keep: 1
+    - name: "jadx-gui"
+      feed_url: "https://api.github.com/repos/skylot/jadx/releases" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      downloads:
+        - name: "jadx-gui-*-with-jre-win.zip" # Matches main Ghidra release zip
+          versions_to_keep: 2
+    - name: "wireshark"
+      feed_url: "https://gitlab.com/wireshark/wireshark/-/tags?format=atom" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      downloads:
+        - name: "Wireshark-win64-*.exe" # Matches main Ghidra release zip
+          versions_to_keep: 2
+  android:
+    - name: "apktool"
+      feed_url: "https://api.github.com/repos/iBotPeaches/Apktool/releases" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      downloads:
+        - name: "apktool_*.jar" # Matches main Ghidra release zip
+          versions_to_keep: 3
+    - name: "uber-apk-signer"
+      feed_url: "https://api.github.com/repos/patrickfav/uber-apk-signer/releases" # Ensure this is the correct API URL
+      feed_type: "github_releases"
+      downloads:
+        - name: "uber-apk-signer-*.jar" # Matches main Ghidra release zip
+          versions_to_keep: 3
+
+
+  # Example for a direct link tool within the new structure
+  # Direct links usually point to a single file, so 'downloads' would typically have one entry.
+  # utilities:
+  #   - name: "Sysinternals Process Explorer"
+  #     feed_type: "direct_link_with_version_in_filename" # This feed_type will need careful handling
+  #     downloads: # For direct_link, this list will usually have one item.
+  #       - name: "ProcessExplorer.zip" # This name might be used to verify or is the expected filename
+  #         feed_url: "https://download.sysinternals.com/files/ProcessExplorer.zip" # URL moved here
+  #         # filename_version_regex: "ProcExp_([\\d\\.]+)\\.zip" # If version is in filename and URL is static
+  #         versions_to_keep: 3
+
+# Add more categories and tools as needed
