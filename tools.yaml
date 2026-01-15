@@ -1,5 +1,5 @@
 tools:
-  on_device:
+  android:
     - name: "frida"
       feed_url: "https://api.github.com/repos/frida/frida/releases" # Ensure this is the correct API URL
       feed_type: "github_releases"
@@ -25,6 +25,7 @@ tools:
     - name: "ghidra"
       feed_url: "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases" # Ensure this is the correct API URL
       feed_type: "github_releases"
+      executable: "ghidraRun.bat" # Specify the main executable for Windows
       downloads:
         - name: "ghidra_*_PUBLIC_*.zip" # Matches main Ghidra release zip
           versions_to_keep: 2
@@ -38,13 +39,7 @@ tools:
       downloads:
         - name: "jadx-gui-*-with-jre-win.zip" # Matches main Ghidra release zip
           versions_to_keep: 2
-    - name: "wireshark"
-      feed_url: "https://gitlab.com/wireshark/wireshark/-/tags?format=atom" # Ensure this is the correct API URL
-      feed_type: "github_releases"
-      downloads:
-        - name: "Wireshark-win64-*.exe" # Matches main Ghidra release zip
-          versions_to_keep: 2
-  android:
+  android_tools:
     - name: "apktool"
       feed_url: "https://api.github.com/repos/iBotPeaches/Apktool/releases" # Ensure this is the correct API URL
       feed_type: "github_releases"

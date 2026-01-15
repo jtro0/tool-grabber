@@ -14,11 +14,13 @@ import subprocess  # Added
 from packaging.version import parse as parse_version
 from packaging.version import InvalidVersion  # Added for robust version parsing
 from pathlib import Path
+import argparse
+
 
 CONFIG_FILE = "tools.yaml"
-DOWNLOAD_DIR = Path("..")
-LATEST_VERSIONS_MD = "../latest_versions.md"
-DEFAULT_VERSIONS_TO_KEEP = 3
+DOWNLOAD_DIR = Path("out")
+LATEST_VERSIONS_MD = "out/latest_versions.md"
+DEFAULT_VERSIONS_TO_KEEP = -1  # -1 means keep all versions
 
 
 def load_config():
@@ -168,6 +170,72 @@ def get_latest_direct_link(item_feed_url, filename_version_regex=None, expected_
     except requests.exceptions.RequestException as e:
         return None, None, None, f"Error fetching direct link info: {e}"
 
+def create_link(base_dir: Path, item_name: str, target: Path, link_name: str = "latest"):
+    if platform.system() == "Windows":
+        shortcut_file_path = base_dir / f"{link_name}.lnk"
+        print(f"      Attempting to create Windows shortcut: {shortcut_file_path} -> {target}")
+        try:
+            # Remove existing shortcut/file/directory at the target path
+            if shortcut_file_path.is_symlink(): # Should not happen with .lnk but good for safety
+                print(f"      Removing existing symlink named: {shortcut_file_path}")
+                shortcut_file_path.unlink()
+            elif shortcut_file_path.exists():
+                if shortcut_file_path.is_dir():
+                    print(f"      Removing existing directory named: {shortcut_file_path}")
+                    shutil.rmtree(shortcut_file_path)
+                else:
+                    print(f"      Removing existing file: {shortcut_file_path}")
+                    shortcut_file_path.unlink()
+
+            # PowerShell command parts must escape single quotes for PowerShell strings
+            # Ensure paths are absolute for PowerShell
+            ps_target = str(target.resolve()).replace("'", "''")
+            ps_link = str(shortcut_file_path.resolve()).replace("'", "''")
+
+            ps_command = f"""
+    $WshShell = New-Object -ComObject WScript.Shell
+    $Shortcut = $WshShell.CreateShortcut('{ps_link}')
+    $Shortcut.TargetPath = '{ps_target}'
+    $Shortcut.Description = 'Latest version of {item_name}'
+    $Shortcut.Save()
+    """
+            completed_process = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_command],
+                capture_output=True, text=True, shell=False # shell=False is safer
+            )
+            if completed_process.returncode == 0:
+                print(f"      Successfully created shortcut: {shortcut_file_path}")
+            else:
+                print(f"      ERROR: Failed to create shortcut using PowerShell for '{item_name}'.")
+                print(f"      Return code: {completed_process.returncode}")
+                if completed_process.stdout:
+                    print(f"      Stdout: {completed_process.stdout.strip()}")
+                if completed_process.stderr:
+                    print(f"      Stderr: {completed_process.stderr.strip()}")
+        except Exception as e_ps:
+            print(f"      ERROR: An unexpected error occurred while creating shortcut for '{item_name}': {e_ps}")
+    else:
+        # Non-Windows: Create a symlink
+        symlink_path = base_dir / link_name
+        print(f"      Attempting to create symlink: {symlink_path} -> {target}")
+        try:
+            if symlink_path.is_symlink():
+                print(f"      Removing existing '{link_name}' symlink at {symlink_path}")
+                symlink_path.unlink()
+            elif symlink_path.exists():
+                print(f"      Removing existing file/directory named '{link_name}' at {symlink_path}")
+                if symlink_path.is_dir():
+                    shutil.rmtree(symlink_path)
+                else:
+                    symlink_path.unlink()
+            
+            os.symlink(str(target), str(symlink_path), target_is_directory=True)
+            print(f"      Successfully created 'latest' symlink at {symlink_path}")
+        except OSError as e_os:
+            # Retain specific OSError handling for symlinks (e.g., for non-Windows permission issues)
+            print(f"      WARNING: Could not create/update 'latest' symlink for '{item_name}' at {symlink_path}. OS Error: {e_os}")
+        except Exception as e_generic:
+            print(f"      ERROR: An unexpected error occurred while creating symlink for '{item_name}' at {symlink_path}: {e_generic}")
 
 def extract_archive(archive_path: Path, extract_to_dir: Path):
     """Extracts an archive or decompresses a file to the specified directory."""
@@ -236,6 +304,51 @@ def clean_version_string(version_str):
 
 
 def main():
+    global DOWNLOAD_DIR, CONFIG_FILE, LATEST_VERSIONS_MD, DEFAULT_VERSIONS_TO_KEEP
+
+    parser = argparse.ArgumentParser(description="Tool Grabber: A utility to download and manage development tools.")
+    parser.add_argument(
+        '-d',
+        '--download-dir',
+        type=Path,
+        default=DOWNLOAD_DIR,
+        help=f"The base directory for downloads. Default: {DOWNLOAD_DIR}"
+    )
+    parser.add_argument(
+        '-c',
+        '--config',
+        type=str,
+        default=CONFIG_FILE,
+        help=f"Path to the configuration YAML file. Default: {CONFIG_FILE}"
+    )
+    parser.add_argument(
+        '-l',
+        '--latest-versions-md',
+        type=str,
+        default=LATEST_VERSIONS_MD,
+        help=f"Path to the output markdown file for latest versions. Default: {LATEST_VERSIONS_MD}"
+    )
+    parser.add_argument(
+        '--versions-to-keep',
+        type=int,
+        default=DEFAULT_VERSIONS_TO_KEEP,
+        help=f"Default number of versions to keep for each tool. Default: {DEFAULT_VERSIONS_TO_KEEP} (all)."
+    )
+
+    args = parser.parse_args()
+
+    # Update global configuration variables from command-line arguments
+    DOWNLOAD_DIR = args.download_dir
+    CONFIG_FILE = args.config
+    LATEST_VERSIONS_MD = args.latest_versions_md
+    DEFAULT_VERSIONS_TO_KEEP = args.versions_to_keep
+
+    print(f"Configuration:")
+    print(f"  - Download Directory: {DOWNLOAD_DIR.resolve()}")
+    print(f"  - Config File: {Path(CONFIG_FILE).resolve()}")
+    print(f"  - Latest Versions MD: {Path(LATEST_VERSIONS_MD).resolve()}")
+    print(f"  - Default Versions to Keep: {DEFAULT_VERSIONS_TO_KEEP}")
+
     tool_categories = load_config()
     if not tool_categories:
         print("No tool categories configured or error loading config. Exiting.")
@@ -253,7 +366,8 @@ def main():
             group_feed_url = tool_group_config.get('feed_url')  # For GitHub, this is the releases API URL
             group_feed_type = tool_group_config.get('feed_type')
             group_versions_to_keep = tool_group_config.get('versions_to_keep', DEFAULT_VERSIONS_TO_KEEP)
-
+            group_executable = tool_group_config.get('executable')
+            
             if not tool_group_name:
                 print(f"Skipping tool group in category '{category_name}' due to missing name.")
                 continue
@@ -396,71 +510,17 @@ def main():
                 # Create/Update shortcut (Windows) or symlink (other OS) to the latest version
                 link_target_dir = version_download_dir  # Absolute path to the versioned folder
 
-                if platform.system() == "Windows":
-                    shortcut_file_path = tool_specific_download_base_dir / "latest.lnk"
-                    print(f"      Attempting to create Windows shortcut: {shortcut_file_path} -> {link_target_dir}")
-                    try:
-                        # Remove existing shortcut/file/directory at the target path
-                        if shortcut_file_path.is_symlink(): # Should not happen with .lnk but good for safety
-                            print(f"      Removing existing symlink named: {shortcut_file_path}")
-                            shortcut_file_path.unlink()
-                        elif shortcut_file_path.exists():
-                            if shortcut_file_path.is_dir():
-                                print(f"      Removing existing directory named: {shortcut_file_path}")
-                                shutil.rmtree(shortcut_file_path)
-                            else:
-                                print(f"      Removing existing file: {shortcut_file_path}")
-                                shortcut_file_path.unlink()
+                create_link(tool_specific_download_base_dir, item_path_segment_name, link_target_dir)
 
-                        # PowerShell command parts must escape single quotes for PowerShell strings
-                        # Ensure paths are absolute for PowerShell
-                        ps_target = str(link_target_dir.resolve()).replace("'", "''")
-                        ps_link = str(shortcut_file_path.resolve()).replace("'", "''")
+                # Create executable shortcut if specified
+                if group_executable:
+                    executable_path = link_target_dir / group_executable
+                    if not executable_path.exists():
+                        print(f"      WARNING: Specified executable '{group_executable}' does not exist in {link_target_dir}. Skipping executable link creation.")
+                    else:
+                        create_link(tool_specific_download_base_dir, item_path_segment_name, executable_path, link_name="latest_executable")
 
-                        ps_command = f"""
-$WshShell = New-Object -ComObject WScript.Shell
-$Shortcut = $WshShell.CreateShortcut('{ps_link}')
-$Shortcut.TargetPath = '{ps_target}'
-$Shortcut.Description = 'Latest version of {item_path_segment_name}'
-$Shortcut.Save()
-"""
-                        completed_process = subprocess.run(
-                            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_command],
-                            capture_output=True, text=True, shell=False # shell=False is safer
-                        )
-                        if completed_process.returncode == 0:
-                            print(f"      Successfully created shortcut: {shortcut_file_path}")
-                        else:
-                            print(f"      ERROR: Failed to create shortcut using PowerShell for '{item_path_segment_name}'.")
-                            print(f"      Return code: {completed_process.returncode}")
-                            if completed_process.stdout:
-                                print(f"      Stdout: {completed_process.stdout.strip()}")
-                            if completed_process.stderr:
-                                print(f"      Stderr: {completed_process.stderr.strip()}")
-                    except Exception as e_ps:
-                        print(f"      ERROR: An unexpected error occurred while creating shortcut for '{item_path_segment_name}': {e_ps}")
-                else:
-                    # Non-Windows: Create a symlink
-                    symlink_path = tool_specific_download_base_dir / "latest"
-                    print(f"      Attempting to create symlink: {symlink_path} -> {link_target_dir}")
-                    try:
-                        if symlink_path.is_symlink():
-                            print(f"      Removing existing 'latest' symlink at {symlink_path}")
-                            symlink_path.unlink()
-                        elif symlink_path.exists():
-                            print(f"      Removing existing file/directory named 'latest' at {symlink_path}")
-                            if symlink_path.is_dir():
-                                shutil.rmtree(symlink_path)
-                            else:
-                                symlink_path.unlink()
-                        
-                        os.symlink(str(link_target_dir), str(symlink_path), target_is_directory=True)
-                        print(f"      Successfully created 'latest' symlink at {symlink_path}")
-                    except OSError as e_os:
-                        # Retain specific OSError handling for symlinks (e.g., for non-Windows permission issues)
-                        print(f"      WARNING: Could not create/update 'latest' symlink for '{item_path_segment_name}' at {symlink_path}. OS Error: {e_os}")
-                    except Exception as e_generic:
-                        print(f"      ERROR: An unexpected error occurred while creating symlink for '{item_path_segment_name}' at {symlink_path}: {e_generic}")
+
 
     try:
         with open(LATEST_VERSIONS_MD, 'w') as f:
